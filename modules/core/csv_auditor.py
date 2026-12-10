@@ -95,7 +95,7 @@ def audit_single_dataframe(df, filename="Active Dataset"):
 
     # 5. Metadata columns consistency check (after Humidity: TempTreatment, StartTime, Weather, BeeType, Hive/ColonyID, OutDoorHumidity, OutsideTemp, key)
     # Protocol rule: Only Day 1 cell values are considered; subsequent rows are ignored.
-    meta_cols_expected = ['temptreatment', 'observations/notes', 'starttime', 'weather', 'beetype', 'hive/colonyid', 'outdoorhumidity', 'outsidetemp', 'key']
+    meta_cols_expected = ['temptreatment', 'condition', 'conditon', 'temp_condition', 'thermal_condition', 'observations/notes', 'starttime', 'weather', 'beetype', 'hive/colonyid', 'outdoorhumidity', 'outsidetemp', 'key']
     if len(df) > 1:
         for c in df.columns:
             c_norm = str(c).strip().lower()

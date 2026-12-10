@@ -16,7 +16,8 @@ from modules.core.cohort_manager import extract_key_from_df
 IGNORED_METADATA_COLUMNS = {
     'starttime', 'weather', 'beetype', 'bee_type', 'hive/colonyid', 'hive_colonyid',
     'outdoorhumidity', 'outdoor_humidity', 'outsidetemp', 'outside_temp', 'key',
-    'temptreatment', 'observations/notes', 'observations', 'notes', 'date/time', 'day'
+    'temptreatment', 'condition', 'conditon', 'temp_condition', 'thermal_condition',
+    'observations/notes', 'observations', 'notes', 'date/time', 'day'
 }
 
 
@@ -29,7 +30,8 @@ def is_bee_col(c) -> bool:
     s_low = s.lower()
     if s_low in ['beetype', 'bee_type', 'bee_id', 'bee id', 'starttime', 'weather',
                 'hive/colonyid', 'hive_colonyid', 'outdoorhumidity', 'outsidetemp',
-                'key', 'temptreatment', 'observations/notes', 'day', 'date/time']:
+                'key', 'temptreatment', 'condition', 'conditon', 'temp_condition',
+                'thermal_condition', 'observations/notes', 'day', 'date/time']:
         return False
     # Matches Bee 1, Bee 2, Bee 14, Bee_1, Bee1
     return bool(re.match(r'^bee[\s_#]*\d+$', s, re.IGNORECASE))
@@ -379,16 +381,20 @@ def parse_batch_df(raw_df, abbott_c=0.0, batch_name=None):
     # Day 1 Metadata extraction (after humidity: TempTreatment, Observations/notes, StartTime, Weather, BeeType, Hive/ColonyID, OutDoorHumidity, OutsideTemp, key)
     # Strictly consider Day 1 (first row) cell values; ignore subsequent rows for metadata per bioassay protocol.
     batch_metadata = {}
-    meta_keys_list = ['temptreatment', 'observations/notes', 'starttime', 'weather', 'beetype', 'hive/colonyid', 'outdoorhumidity', 'outsidetemp', 'key']
+    meta_keys_list = ['temptreatment', 'condition', 'conditon', 'temp_condition', 'thermal_condition', 'observations/notes', 'starttime', 'weather', 'beetype', 'hive/colonyid', 'outdoorhumidity', 'outsidetemp', 'key']
+    condition_val = ""
     for c in df_copy.columns:
         c_clean = str(c).strip()
         c_lower = c_clean.lower()
         if any(mk == c_lower for mk in meta_keys_list) or 'key' in c_lower or 'beetype' in c_lower or 'hive' in c_lower:
             if len(df_copy) > 0:
-                raw_m = df_copy[c].iloc[0]
-                m_str = "" if pd.isna(raw_m) else str(raw_m).strip()
-                if m_str and m_str.lower() not in ['nan', 'none', 'null', '', '-', '--', '—', 'n/a', 'na']:
-                    batch_metadata[c_clean] = m_str
+                for r_val in df_copy[c].tolist():
+                    m_str = "" if pd.isna(r_val) else str(r_val).strip()
+                    if m_str and m_str.lower() not in ['nan', 'none', 'null', '', '-', '--', '—', 'n/a', 'na']:
+                        batch_metadata[c_clean] = m_str
+                        if c_lower in ['condition', 'conditon', 'temp_condition', 'thermal_condition'] and not condition_val:
+                            condition_val = m_str
+                        break
 
     individual_bees = []
     if len(bee_cols) > 0:
@@ -637,6 +643,8 @@ def parse_batch_df(raw_df, abbott_c=0.0, batch_name=None):
         'daily_alive_sd_tcons': daily_alive_sd_tcons,
         'cumulative_mean_tcons': cumulative_mean_tcons,
         'metadata': batch_metadata,
+        'condition': condition_val,
+        'temp_val': float(temp_val) if not np.isnan(temp_val) else 25.0,
         'key': key_from_df
     }
 

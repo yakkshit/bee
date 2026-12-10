@@ -492,10 +492,22 @@ def get_all_active_batches(uploaded_file_dict=None):
     return batches
 
 
+def _compute_export_fingerprint(batches, settings, multi_images=None):
+    """Lightweight deterministic fingerprint for caching ZIP archives across reruns."""
+    parts = []
+    for fname, (lbl, df) in batches.items():
+        shape_str = f"{df.shape[0]}x{df.shape[1]}" if isinstance(df, pd.DataFrame) else "none"
+        parts.append((str(fname), str(lbl), shape_str))
+    sett_tup = tuple(sorted((str(k), str(v)) for k, v in (settings or {}).items()))
+    mi_keys = tuple(sorted(multi_images.keys())) if multi_images else ()
+    return hash((tuple(parts), sett_tup, mi_keys))
+
+
 def get_single_plots_zip(settings=None, uploaded_file_dict=None) -> bytes:
     """
     Builds a ZIP package containing the complete suite of single-file plots
     for EVERY uploaded/active dataset (each structured in its own folder).
+    Cached in session_state to avoid re-rendering 100+ figures on every rerun.
     """
     if settings is None:
         settings = st.session_state.get('studio_settings', {})
@@ -503,13 +515,20 @@ def get_single_plots_zip(settings=None, uploaded_file_dict=None) -> bytes:
     if not batches:
         return b""
 
+    fp = _compute_export_fingerprint(batches, settings)
+    cache = st.session_state.get('_zip_cache_single', {})
+    if uploaded_file_dict is None and cache.get('fp') == fp and cache.get('bytes'):
+        return cache['bytes']
+
     buf = io.BytesIO()
     total_figs = 0
+    single_dicts_cache = {}
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for idx, (fname, (lbl, df)) in enumerate(batches.items()):
             clean_name = re.sub(r'[/\\:*?"<>|]', '_', str(fname).replace('.csv', ''))
             folder_tag = f"dataset_{idx+1}_{clean_name}"
             single_figs = generate_single_file_plot_dict(df, cohort_label=lbl, settings=settings)
+            single_dicts_cache[fname] = single_figs
             for fig_name, fig_bytes in single_figs.items():
                 zf.writestr(f"single_file_plots/{folder_tag}/{fig_name}", fig_bytes)
                 if fig_name.endswith('.png'):
@@ -526,7 +545,10 @@ def get_single_plots_zip(settings=None, uploaded_file_dict=None) -> bytes:
         )
         zf.writestr("MANIFEST.txt", manifest.encode('utf-8'))
 
-    return buf.getvalue()
+    out_bytes = buf.getvalue()
+    if uploaded_file_dict is None:
+        st.session_state['_zip_cache_single'] = {'fp': fp, 'bytes': out_bytes, 'dicts': single_dicts_cache}
+    return out_bytes
 
 
 def get_multi_plots_zip() -> bytes:
@@ -561,6 +583,14 @@ def get_complete_master_zip(settings=None, uploaded_file_dict=None, multi_images
 
     if not multi_images and not batches:
         return b""
+
+    fp = _compute_export_fingerprint(batches, settings, multi_images)
+    cache_m = st.session_state.get('_zip_cache_master', {})
+    if uploaded_file_dict is None and cache_m.get('fp') == fp and cache_m.get('bytes'):
+        return cache_m['bytes']
+
+    single_cache = st.session_state.get('_zip_cache_single', {})
+    cached_single_dicts = single_cache.get('dicts', {}) if (uploaded_file_dict is None and single_cache.get('fp') == _compute_export_fingerprint(batches, settings)) else {}
 
     buf = io.BytesIO()
     total_single_figs = 0
@@ -655,11 +685,189 @@ def get_complete_master_zip(settings=None, uploaded_file_dict=None, multi_images
         except Exception:
             pass
 
-        # 2. Single File Plots Folders (for EVERY active uploaded dataset)
+        # 1d. Temperature-Faceted Individual Bee Consumption Boxplot & Point-Range Plot (Professor's Multi-Panel Design)
+        try:
+            from modules.core.batch_parser import parse_batch_df
+            from modules.core.consumption_boxplot import (
+                extract_individual_bee_consumption_df,
+                extract_daily_bee_trajectories,
+                generate_faceted_bee_consumption_boxplot,
+                generate_grouped_treatment_side_by_side_boxplot,
+                generate_temp_pesticide_pointrange_plot,
+                generate_dual_encoded_pointrange_plot,
+                generate_temp_faceted_violin_plot,
+                generate_grouped_treatment_side_by_side_violin_plot,
+                generate_bee_treatment_temp_heatmap,
+                generate_bee_treatment_multicolor_heatmap,
+                generate_temp_faceted_daily_trajectories_plot,
+                generate_treatment_faceted_daily_trajectories_plot,
+            )
+            parsed_for_box = []
+            for fname, (lbl, c_df) in batches.items():
+                p_res = parse_batch_df(c_df)
+                p_item = dict(p_res)
+                p_item['name'] = lbl
+                p_item['filename'] = fname
+                if p_item.get('has_consumption', False):
+                    parsed_for_box.append(p_item)
+            if parsed_for_box:
+                df_fb_exp = extract_individual_bee_consumption_df(parsed_for_box, temp_mode="auto_bins")
+                if not df_fb_exp.empty:
+                    ctrl_m = df_fb_exp["treatment"].str.lower().str.contains("sucrose|control|ctrl", na=False)
+                    ref_v = float(df_fb_exp.loc[ctrl_m, "mean_cons"].mean()) if ctrl_m.any() else float(df_fb_exp["mean_cons"].mean())
+                    fig_fb_exp = generate_faceted_bee_consumption_boxplot(
+                        df_fb_exp,
+                        y_col="mean_cons",
+                        y_label="Food Consumption (µL / bee / day)",
+                        x_col="treatment",
+                        panel_col="temp_panel",
+                        hue_col=None,
+                        show_ref_line=True,
+                        ref_line_val=ref_v,
+                        ref_line_label=f"Control Mean ({ref_v:.1f} µL)",
+                        dpi=140,
+                    )
+                    buf_fb_exp = io.BytesIO()
+                    fig_fb_exp.savefig(buf_fb_exp, format='png', dpi=140, bbox_inches='tight')
+                    plt.close(fig_fb_exp)
+                    zf.writestr("multi_cohort_comparison/18_temperature_faceted_bee_consumption_boxplot.png", buf_fb_exp.getvalue())
+
+                    fig_fb_alt = generate_grouped_treatment_side_by_side_boxplot(
+                        df_fb_exp,
+                        y_col="mean_cons",
+                        y_label="Food Consumption (µL / bee / day)",
+                        group_col="treatment_group",
+                        temp_col="temp_panel",
+                        show_ref_line=True,
+                        ref_line_val=ref_v,
+                        ref_line_label=f"Control Mean ({ref_v:.1f} µL)",
+                        dpi=140,
+                    )
+                    buf_fb_alt = io.BytesIO()
+                    fig_fb_alt.savefig(buf_fb_alt, format='png', dpi=140, bbox_inches='tight')
+                    plt.close(fig_fb_alt)
+                    zf.writestr("multi_cohort_comparison/18b_side_by_side_treatment_temperature_boxplot.png", buf_fb_alt.getvalue())
+
+                    fig_pr_exp = generate_temp_pesticide_pointrange_plot(
+                        df_fb_exp,
+                        y_col="mean_cons",
+                        y_label="Mean Food Consumption (µL / bee / day)",
+                        x_col="temp_panel",
+                        hue_col="treatment_group",
+                        err_mode="SEM",
+                        connect_lines=True,
+                        dpi=140,
+                    )
+                    buf_pr_exp = io.BytesIO()
+                    fig_pr_exp.savefig(buf_pr_exp, format='png', dpi=140, bbox_inches='tight')
+                    plt.close(fig_pr_exp)
+                    zf.writestr("multi_cohort_comparison/19_temperature_pesticide_mean_consumption_pointrange.png", buf_pr_exp.getvalue())
+
+                    for enc_key, enc_fn in [
+                        ("treat_color_temp_symbol", "19b_pointrange_treat_color_temp_symbol.png"),
+                        ("temp_color_treat_symbol", "19c_pointrange_temp_color_treat_symbol.png"),
+                    ]:
+                        fig_enc = generate_dual_encoded_pointrange_plot(
+                            df_fb_exp,
+                            y_col="mean_cons",
+                            y_label="Mean Food Consumption (µL / bee / day)",
+                            group_col="treatment_group",
+                            temp_col="temp_panel",
+                            err_mode="SEM",
+                            encoding_mode=enc_key,
+                            connect_within_treatment=True,
+                            dpi=140,
+                        )
+                        buf_enc = io.BytesIO()
+                        fig_enc.savefig(buf_enc, format='png', dpi=140, bbox_inches='tight')
+                        plt.close(fig_enc)
+                        zf.writestr(f"multi_cohort_comparison/{enc_fn}", buf_enc.getvalue())
+
+                    fig_vn_exp = generate_temp_faceted_violin_plot(
+                        df_fb_exp,
+                        y_col="mean_cons",
+                        y_label="Food Consumption (µL / bee / day)",
+                        x_col="treatment",
+                        panel_col="temp_panel",
+                        show_sig_brackets=True,
+                        dpi=140,
+                    )
+                    buf_vn_exp = io.BytesIO()
+                    fig_vn_exp.savefig(buf_vn_exp, format='png', dpi=140, bbox_inches='tight')
+                    plt.close(fig_vn_exp)
+                    zf.writestr("multi_cohort_comparison/20_temperature_faceted_violin_consumption.png", buf_vn_exp.getvalue())
+
+                    fig_vn_alt = generate_grouped_treatment_side_by_side_violin_plot(
+                        df_fb_exp,
+                        y_col="mean_cons",
+                        y_label="Food Consumption (µL / bee / day)",
+                        group_col="treatment_group",
+                        temp_col="temp_panel",
+                        show_sig_brackets=True,
+                        dpi=140,
+                    )
+                    buf_vn_alt = io.BytesIO()
+                    fig_vn_alt.savefig(buf_vn_alt, format='png', dpi=140, bbox_inches='tight')
+                    plt.close(fig_vn_alt)
+                    zf.writestr("multi_cohort_comparison/20b_side_by_side_treatment_violin_plot.png", buf_vn_alt.getvalue())
+
+                    fig_hm_exp = generate_bee_treatment_temp_heatmap(
+                        df_fb_exp,
+                        y_col="mean_cons",
+                        cbar_label="Amount of food consumed (µL / bee / day)",
+                        show_values=False,
+                        dpi=140,
+                    )
+                    buf_hm_exp = io.BytesIO()
+                    fig_hm_exp.savefig(buf_hm_exp, format='png', dpi=140, bbox_inches='tight')
+                    plt.close(fig_hm_exp)
+                    zf.writestr("multi_cohort_comparison/21_bee_treatment_temperature_heatmap.png", buf_hm_exp.getvalue())
+
+                    fig_hm_alt = generate_bee_treatment_multicolor_heatmap(
+                        df_fb_exp,
+                        y_col="mean_cons",
+                        unit_label="µL / bee / day",
+                        show_values=False,
+                        dpi=140,
+                    )
+                    buf_hm_alt = io.BytesIO()
+                    fig_hm_alt.savefig(buf_hm_alt, format='png', dpi=140, bbox_inches='tight')
+                    plt.close(fig_hm_alt)
+                    zf.writestr("multi_cohort_comparison/21b_bee_treatment_multicolor_heatmap.png", buf_hm_alt.getvalue())
+
+                df_tr_exp = extract_daily_bee_trajectories(parsed_for_box, temp_mode="auto_bins", alive_only=True)
+                if not df_tr_exp.empty:
+                    fig_tr_exp = generate_temp_faceted_daily_trajectories_plot(
+                        df_tr_exp,
+                        y_label="Food Consumption (µL / bee)",
+                        show_dots=True,
+                        show_sem_bands=True,
+                        dpi=140,
+                    )
+                    buf_tr_exp = io.BytesIO()
+                    fig_tr_exp.savefig(buf_tr_exp, format='png', dpi=140, bbox_inches='tight')
+                    plt.close(fig_tr_exp)
+                    zf.writestr("multi_cohort_comparison/22_temperature_faceted_daily_trajectories.png", buf_tr_exp.getvalue())
+
+                    fig_tr_alt = generate_treatment_faceted_daily_trajectories_plot(
+                        df_tr_exp,
+                        y_label="Food Consumption (µL / bee)",
+                        show_dots=True,
+                        show_sem_bands=True,
+                        dpi=140,
+                    )
+                    buf_tr_alt = io.BytesIO()
+                    fig_tr_alt.savefig(buf_tr_alt, format='png', dpi=140, bbox_inches='tight')
+                    plt.close(fig_tr_alt)
+                    zf.writestr("multi_cohort_comparison/22b_treatment_faceted_daily_trajectories.png", buf_tr_alt.getvalue())
+        except Exception:
+            pass
+
+        # 2. Single File Plots Folders (for EVERY active uploaded dataset - reuse cached dicts if available)
         for idx, (fname, (lbl, df)) in enumerate(batches.items()):
             clean_name = re.sub(r'[/\\:*?"<>|]', '_', str(fname).replace('.csv', ''))
             folder_tag = f"dataset_{idx+1}_{clean_name}"
-            single_figs = generate_single_file_plot_dict(df, cohort_label=lbl, settings=settings)
+            single_figs = cached_single_dicts.get(fname) or generate_single_file_plot_dict(df, cohort_label=lbl, settings=settings)
             for fig_name, fig_bytes in single_figs.items():
                 zf.writestr(f"single_file_plots/{folder_tag}/{fig_name}", fig_bytes)
                 if fig_name.endswith('.png'):
@@ -687,14 +895,33 @@ def get_complete_master_zip(settings=None, uploaded_file_dict=None, multi_images
         )
         zf.writestr("MANIFEST_SUMMARY.txt", manifest_text.encode('utf-8'))
 
-    return buf.getvalue()
+    out_master = buf.getvalue()
+    if uploaded_file_dict is None:
+        st.session_state['_zip_cache_master'] = {'fp': fp, 'bytes': out_master}
+    return out_master
+
+
+def _get_cached_single_zip(batches, settings):
+    fp = _compute_export_fingerprint(batches, settings)
+    cache = st.session_state.get('_zip_cache_single', {})
+    if cache.get('fp') == fp and cache.get('bytes'):
+        return cache['bytes']
+    return None
+
+
+def _get_cached_master_zip(batches, settings, multi_images):
+    fp = _compute_export_fingerprint(batches, settings, multi_images)
+    cache = st.session_state.get('_zip_cache_master', {})
+    if cache.get('fp') == fp and cache.get('bytes'):
+        return cache['bytes']
+    return None
 
 
 def render_sidebar_global_download(settings=None):
-    """Renders the persistent global download center inside the Streamlit sidebar."""
+    """Renders the persistent global download center inside the Streamlit sidebar (lazy on-demand ZIP build)."""
     st.sidebar.markdown("---")
     st.sidebar.markdown("<h3 class='sidebar-h3'>📦 Global Download Center</h3>", unsafe_allow_html=True)
-    st.sidebar.caption("Download all figures and summaries across all uploaded files in publication resolution.")
+    st.sidebar.caption("Download all figures and summaries across all uploaded files.")
 
     if settings is None:
         settings = st.session_state.get('studio_settings', {})
@@ -704,29 +931,39 @@ def render_sidebar_global_download(settings=None):
     multi_images = st.session_state.get('multi_plot_images', {})
     n_multi = len(multi_images)
 
-    single_bytes = get_single_plots_zip(settings=settings)
+    complete_bytes = _get_cached_master_zip(batches, settings, multi_images)
+    single_bytes = _get_cached_single_zip(batches, settings)
     multi_bytes = get_multi_plots_zip()
-    complete_bytes = get_complete_master_zip(settings=settings)
 
     if complete_bytes:
         st.sidebar.download_button(
-            label=f"🌟 Complete Master Bundle ({n_files} Datasets: Multi + All Single Plots)",
+            label=f"🌟 Download Master Bundle ({n_files} Datasets)",
             data=complete_bytes,
             file_name="complete_bee_analytics_master_bundle.zip",
             mime="application/zip",
             use_container_width=True,
             key="sb_dl_complete_master"
         )
+    elif n_files > 0:
+        if st.sidebar.button(f"⚡ Prepare Master Bundle ({n_files} Files)", use_container_width=True, key="sb_prep_master"):
+            with st.spinner("Building master ZIP bundle..."):
+                get_complete_master_zip(settings=settings)
+            st.rerun()
 
     if single_bytes:
         st.sidebar.download_button(
-            label=f"📦 All Single-File Plots ({n_files} Datasets)",
+            label=f"📦 Download Single-File Plots ({n_files} Datasets)",
             data=single_bytes,
             file_name="all_single_file_plots.zip",
             mime="application/zip",
             use_container_width=True,
             key="sb_dl_single_all"
         )
+    elif n_files > 0:
+        if st.sidebar.button(f"⚡ Prepare Single Plots ({n_files} Files)", use_container_width=True, key="sb_prep_single"):
+            with st.spinner("Building single-file plots ZIP..."):
+                get_single_plots_zip(settings=settings)
+            st.rerun()
 
     if multi_bytes:
         st.sidebar.download_button(
@@ -740,7 +977,7 @@ def render_sidebar_global_download(settings=None):
 
 
 def render_header_global_download(settings=None):
-    """Renders an interactive quick-download bar directly in the top header."""
+    """Renders an interactive quick-download bar directly in the top header (lazy on-demand ZIP build)."""
     if settings is None:
         settings = st.session_state.get('studio_settings', {})
 
@@ -749,17 +986,17 @@ def render_header_global_download(settings=None):
     multi_images = st.session_state.get('multi_plot_images', {})
     n_multi = len(multi_images)
 
-    single_bytes = get_single_plots_zip(settings=settings)
-    multi_bytes = get_multi_plots_zip()
-    complete_bytes = get_complete_master_zip(settings=settings)
-
-    if not single_bytes and not multi_bytes and not complete_bytes:
+    if n_files == 0 and n_multi == 0:
         return
+
+    single_bytes = _get_cached_single_zip(batches, settings)
+    multi_bytes = get_multi_plots_zip()
+    complete_bytes = _get_cached_master_zip(batches, settings, multi_images)
 
     st.markdown("""
 <div style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 12px; padding: 10px 18px; margin-bottom: 14px;">
     <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
-        <span style="font-weight: 700; color: #b45309; font-size: 13.5px;">⚡ Global One-Click Figure Exports (Publication Ready ZIP Archives):</span>
+        <span style="font-weight: 700; color: #b45309; font-size: 13.5px;">⚡ Global One-Click Figure Exports (On-Demand ZIP Archives):</span>
     </div>
 </div>
 """, unsafe_allow_html=True)
@@ -768,13 +1005,18 @@ def render_header_global_download(settings=None):
     with col1:
         if single_bytes:
             st.download_button(
-                label=f"📦 All Single Plots ({n_files} Datasets)",
+                label=f"📦 Download Single Plots ({n_files} Datasets)",
                 data=single_bytes,
                 file_name="all_single_file_plots.zip",
                 mime="application/zip",
                 use_container_width=True,
                 key="hdr_dl_single_all"
             )
+        elif n_files > 0:
+            if st.button(f"⚡ Prepare Single Plots ZIP ({n_files} Files)", use_container_width=True, key="hdr_prep_single"):
+                with st.spinner("Rendering single-file plots ZIP..."):
+                    get_single_plots_zip(settings=settings)
+                st.rerun()
         else:
             st.button("📦 Single Plots (Upload Files)", disabled=True, use_container_width=True, key="hdr_dl_single_dis")
 
@@ -794,13 +1036,18 @@ def render_header_global_download(settings=None):
     with col3:
         if complete_bytes:
             st.download_button(
-                label=f"🌟 Complete Master Bundle ({n_files} Files: Multi + Singles)",
+                label=f"🌟 Download Master Bundle ({n_files} Files)",
                 data=complete_bytes,
                 file_name="complete_bee_analytics_master_bundle.zip",
                 mime="application/zip",
                 use_container_width=True,
                 key="hdr_dl_master_all"
             )
+        elif n_files > 0:
+            if st.button(f"🌟 Prepare Master Bundle ({n_files} Files)", use_container_width=True, key="hdr_prep_master"):
+                with st.spinner("Building complete master ZIP..."):
+                    get_complete_master_zip(settings=settings)
+                st.rerun()
         else:
             st.button("🌟 Complete Bundle (Awaiting Plots)", disabled=True, use_container_width=True, key="hdr_dl_master_dis")
 

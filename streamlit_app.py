@@ -16,6 +16,7 @@ from modules.styles import (
 from modules.tab_single import render_single_batch_tab
 from modules.tab_multi import render_multi_batch_tab
 from modules.tab_survival import render_survival_tab
+from modules.tab_thermal_consumption import render_thermal_consumption_tab
 from modules.tab_ai_plots import render_ai_plots_tab
 from modules.tab_spss import render_spss_tab
 from modules.tab_doc import render_doc_page
@@ -57,10 +58,11 @@ from modules.plot_search import render_global_plot_search
 render_global_plot_search()
 
 # Main Application Tabs
-tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
+tab1, tab2, tab3, tab_therm, tab4, tab5, tab6 = st.tabs([
     "🐝 Single CSV Analysis",
     "📈 Multi-CSV Probit Comparison",
     "🔬 Survival Statistics (Log-Rank & Cox Regression)",
+    "🌡️ Temperature × Pesticide Consumption",
     "🤖 AI Plot Studio (ChatGPT Code Runner)",
     "🔮 SPSS Suite (Coming Soon)",
     "📖 Scientific Documentation (/doc)"
@@ -74,6 +76,9 @@ with tab2:
 
 with tab3:
     render_survival_tab()
+
+with tab_therm:
+    render_thermal_consumption_tab()
 
 with tab4:
     render_ai_plots_tab()

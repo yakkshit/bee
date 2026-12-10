@@ -1000,6 +1000,154 @@ def render_multi_consumption_analysis(processed_batches, settings=None, multi_pl
         plt.close(fig_scatter_longev)
 
     # =========================================================================
+    # PLOT 5.7: TEMPERATURE-FACETED INDIVIDUAL BEE CONSUMPTION BOXPLOT
+    # =========================================================================
+    st.markdown("---")
+    st.subheader("5.7 Temperature-Faceted Individual Bee Consumption Boxplot")
+    st.caption(
+        "Multi-panel publication boxplot faceted by **Temperature** (e.g., 20°C, 25°C / Room Temp, 30°C, 35°C) "
+        "with **Pesticide Treatments & Controls** on the X-axis and **Food Consumption (µL / bee)** on the Y-axis. "
+        "Each overlaid jittered dot represents **one individual bee**."
+    )
+
+    from modules.core.consumption_boxplot import (
+        extract_individual_bee_consumption_df,
+        generate_faceted_bee_consumption_boxplot,
+    )
+
+    col_fb1, col_fb2, col_fb3, col_fb4 = st.columns([1.2, 1.3, 1.3, 1.0])
+    with col_fb1:
+        fb_panel_mode_lbl = st.selectbox(
+            "Temperature Panels (Facets):",
+            [
+                "Auto Temperature Bins (20/25/30/35°C)",
+                "Exact Rounded Temp (°C)",
+                "TempTreatment Metadata",
+                "Single Combined Panel",
+            ],
+            index=0,
+            key="fb_panel_mode",
+        )
+        fb_panel_mode = {
+            "Auto Temperature Bins (20/25/30/35°C)": "auto_bins",
+            "Exact Rounded Temp (°C)": "exact_rounded",
+            "TempTreatment Metadata": "temp_treatment",
+            "Single Combined Panel": "single_panel",
+        }[fb_panel_mode_lbl]
+
+    with col_fb2:
+        y_metric_opts = [
+            "Mean Daily Sucrose (µL / bee / day)",
+            "Total Sucrose Intake (µL / bee)",
+        ]
+        if has_any_tcons:
+            y_metric_opts.extend([
+                "Mean Daily Treatment TCons (µL / bee / day)",
+                "Total Treatment TCons (µL / bee)",
+            ])
+        fb_y_metric = st.selectbox("Y-Axis Consumption Metric:", y_metric_opts, index=0, key="fb_y_metric")
+
+    with col_fb3:
+        hue_opts = [
+            "Treatment / Cohort (1 Box per Treatment)",
+            "Survival Outcome (Survived vs. Deceased)",
+        ]
+        if has_any_tcons:
+            hue_opts.append("Intake Type (Sucrose Cons vs. TCons)")
+        fb_hue_mode = st.selectbox("Legend Grouping (Dodged Series):", hue_opts, index=0, key="fb_hue_mode")
+
+    with col_fb4:
+        fb_show_ref = st.checkbox("Show Control Baseline Line", value=True, key="fb_show_ref")
+
+    df_fb = extract_individual_bee_consumption_df(
+        batches_with_cons,
+        label_mode=cohort_label_mode,
+        temp_mode=fb_panel_mode,
+    )
+
+    if not df_fb.empty:
+        if fb_y_metric == "Total Sucrose Intake (µL / bee)":
+            y_col_fb, y_lbl_fb = "total_cons", "Total Food Consumption (µL / bee)"
+        elif fb_y_metric == "Mean Daily Treatment TCons (µL / bee / day)":
+            y_col_fb, y_lbl_fb = "mean_tcons", "Treatment Consumption (µL / bee / day)"
+        elif fb_y_metric == "Total Treatment TCons (µL / bee)":
+            y_col_fb, y_lbl_fb = "total_tcons", "Total Treatment Consumption (µL / bee)"
+        else:
+            y_col_fb, y_lbl_fb = "mean_cons", "Food Consumption (µL / bee / day)"
+
+        df_fb_plot = df_fb.copy()
+        hue_col_fb = None
+        if fb_hue_mode == "Survival Outcome (Survived vs. Deceased)":
+            hue_col_fb = "status_label"
+        elif fb_hue_mode == "Intake Type (Sucrose Cons vs. TCons)" and has_any_tcons:
+            use_total = "Total" in fb_y_metric
+            c_col = "total_cons" if use_total else "mean_cons"
+            tc_col = "total_tcons" if use_total else "mean_tcons"
+            df_c_part = df_fb_plot.copy()
+            df_c_part["intake_val"] = df_c_part[c_col]
+            df_c_part["intake_type"] = "Sucrose (Cons)"
+            df_tc_part = df_fb_plot.copy()
+            df_tc_part["intake_val"] = df_tc_part[tc_col]
+            df_tc_part["intake_type"] = "Treatment (TCons)"
+            df_fb_plot = pd.concat([df_c_part, df_tc_part], ignore_index=True)
+            y_col_fb = "intake_val"
+            y_lbl_fb = "Total Food / Treatment Intake (µL / bee)" if use_total else "Food / Treatment Intake (µL / bee / day)"
+            hue_col_fb = "intake_type"
+
+        # Compute control baseline mean if toggled
+        ref_val_fb = None
+        ref_lbl_fb = None
+        if fb_show_ref:
+            ctrl_mask = df_fb_plot["treatment"].str.lower().str.contains("sucrose|control|ctrl", na=False)
+            if ctrl_mask.any():
+                ref_val_fb = float(df_fb_plot.loc[ctrl_mask, y_col_fb].mean())
+                ref_lbl_fb = f"Control Mean ({ref_val_fb:.1f} µL)"
+            else:
+                ref_val_fb = float(df_fb_plot[y_col_fb].mean())
+                ref_lbl_fb = f"Grand Mean ({ref_val_fb:.1f} µL)"
+
+        fig_fb = generate_faceted_bee_consumption_boxplot(
+            df_fb_plot,
+            y_col=y_col_fb,
+            y_label=y_lbl_fb,
+            x_col="treatment",
+            panel_col="temp_panel",
+            hue_col=hue_col_fb,
+            show_ref_line=fb_show_ref,
+            ref_line_val=ref_val_fb,
+            ref_line_label=ref_lbl_fb,
+            dpi=130,
+        )
+        st.pyplot(fig_fb)
+
+        buf_fb = io.BytesIO()
+        fig_fb.savefig(buf_fb, format="png", dpi=300, bbox_inches="tight")
+        fb_bytes = buf_fb.getvalue()
+        multi_plot_images["temperature_faceted_bee_consumption_boxplot.png"] = fb_bytes
+        multi_cons_plots["07_multi_temperature_faceted_consumption_boxplot.png"] = fb_bytes
+        plt.close(fig_fb)
+
+        col_fb_dl1, col_fb_dl2 = st.columns([1.4, 2.6])
+        with col_fb_dl1:
+            st.download_button(
+                "📥 Download Temperature-Faceted Boxplot (PNG)",
+                data=fb_bytes,
+                file_name="temperature_faceted_bee_consumption_boxplot.png",
+                mime="image/png",
+                key="dl_temp_faceted_cons_boxplot",
+            )
+        with col_fb_dl2:
+            st.download_button(
+                "📊 Download Individual Bee Consumption Data (CSV)",
+                data=df_fb_plot.to_csv(index=False).encode("utf-8"),
+                file_name="individual_bee_temperature_consumption.csv",
+                mime="text/csv",
+                key="dl_temp_faceted_cons_csv",
+            )
+    else:
+        st.info("ℹ️ Individual bee consumption records are not available in the active cohorts.")
+
+    # =========================================================================
     # MULTI-COHORT CONSUMPTION SUMMARY TABLE & CSV EXPORT
     # =========================================================================
     st.markdown("---")

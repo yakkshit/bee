@@ -128,6 +128,86 @@ PLOT_REGISTRY = [
         "description": "Day-by-day grouped bar comparison for active treatment solution intake (TCons) across experimental cohorts."
     },
     {
+        "id": "temp_faceted_consumption_boxplot",
+        "name": "Temperature-Faceted Individual Bee Consumption Boxplot",
+        "tab": "Temperature × Pesticide Consumption / Multi-CSV",
+        "section": "Temperature × Pesticide Consumption > Plot 1 (and Section 5.7)",
+        "keywords": ["temperature", "faceted", "boxplot", "jitter", "individual bee", "dots", "food consumption", "treatments", "controls", "20", "25", "30", "35"],
+        "category": "Consumption & Feeding",
+        "filename": "temperature_faceted_bee_consumption_boxplot.png",
+        "description": "Multi-panel boxplot faceted by temperature (20°C, 25°C/Room Temp, 30°C, 35°C) with pesticide treatments/controls on X-axis, food consumption (µL/bee) on Y-axis, and each dot representing one individual bee."
+    },
+    {
+        "id": "side_by_side_treatment_boxplot",
+        "name": "Side-by-Side Temperature Boxplot per Treatment / Shared Key (Shaded)",
+        "tab": "Temperature × Pesticide Consumption",
+        "section": "Temperature × Pesticide Consumption > Plot 1B (Alternate)",
+        "keywords": ["boxplot", "side by side", "shaded", "ending letter", "shared key", "temperature", "gap"],
+        "category": "Consumption & Feeding",
+        "filename": "side_by_side_treatment_temperature_boxplot.png",
+        "description": "Alternate boxplot grouping files by shared key or ending letter (A, B, C...) with shaded treatment bands and side-by-side temperatures."
+    },
+    {
+        "id": "temp_pesticide_pointrange",
+        "name": "Temperature × Pesticide Mean Food Consumption Interaction Plot",
+        "tab": "Temperature × Pesticide Consumption",
+        "section": "Temperature × Pesticide Consumption > Plot 2",
+        "keywords": ["temperature", "pesticide", "concentration", "mean consumption", "point-range", "error bar", "sem", "sd", "interaction", "legend", "colors", "markers"],
+        "category": "Consumption & Feeding",
+        "filename": "temperature_pesticide_mean_consumption_pointrange.png",
+        "description": "Point-range interaction plot with Temperature (°C) on X-axis, Mean Food Consumption (µL/bee) on Y-axis, distinct colors & marker shapes for each pesticide treatment/control, and ±SEM/SD/95% CI error bars."
+    },
+    {
+        "id": "pointrange_dual_encoded",
+        "name": "Dual-Encoded Point-Range Plots (Color × Symbol for Treatment & Temperature)",
+        "tab": "Temperature × Pesticide Consumption",
+        "section": "Temperature × Pesticide Consumption > Plot 2B & 2C",
+        "keywords": ["point-range", "symbol", "shape", "color", "treatment", "temperature", "condition", "dual", "alternate"],
+        "category": "Consumption & Feeding",
+        "filename": "pointrange_treat_color_temp_symbol.png",
+        "description": "Both dual-encoded point-range variants: Plot 2B (Treatment=Color, Temp=Symbol) and Plot 2C (Temp=Color, Treatment=Symbol) with side-by-side temperatures."
+    },
+    {
+        "id": "temp_faceted_violin",
+        "name": "Temperature-Faceted Violin & Individual Bee Distribution Plot",
+        "tab": "Temperature × Pesticide Consumption",
+        "section": "Temperature × Pesticide Consumption > Plot 3",
+        "keywords": ["violin", "distribution", "temperature", "faceted", "individual bee", "dots", "pesticide", "boxplot", "significance"],
+        "category": "Consumption & Feeding",
+        "filename": "temperature_faceted_violin_consumption.png",
+        "description": "ggplot2-style multi-panel violin plot faceted by temperature with inner mini-boxplots, jittered individual bee dots, distinct colors per pesticide treatment, and pairwise significance brackets."
+    },
+    {
+        "id": "bee_treatment_temp_heatmap",
+        "name": "Individual Bee (B1–B14) × Treatment & Temperature Heatmap",
+        "tab": "Temperature × Pesticide Consumption",
+        "section": "Temperature × Pesticide Consumption > Plot 4",
+        "keywords": ["heatmap", "b1", "b14", "individual bee", "rows", "columns", "treatment", "temperature", "color intensity", "food consumption"],
+        "category": "Consumption & Feeding",
+        "filename": "bee_treatment_temperature_heatmap.png",
+        "description": "Matrix heatmap with individual bees (B1–B14) as rows, experimental treatments and temperatures as columns, and blue color intensity representing food consumption (µL/bee)."
+    },
+    {
+        "id": "bee_treatment_multicolor_heatmap",
+        "name": "Multi-Temperature Color-Coded Bee Consumption Heatmap",
+        "tab": "Temperature × Pesticide Consumption",
+        "section": "Temperature × Pesticide Consumption > Plot 4B (Alternate)",
+        "keywords": ["heatmap", "multicolor", "different colors", "temperature", "colorbar", "legend", "b1", "b14"],
+        "category": "Consumption & Feeding",
+        "filename": "bee_treatment_multicolor_heatmap.png",
+        "description": "Individual bee (B1–B14) heatmap using distinct colormaps and separate colorbar legends for each experimental temperature."
+    },
+    {
+        "id": "temp_faceted_daily_trajectories",
+        "name": "Temperature-Faceted Daily Individual & Mean Consumption Trajectories",
+        "tab": "Temperature × Pesticide Consumption",
+        "section": "Temperature × Pesticide Consumption > Plot 5",
+        "keywords": ["daily", "trajectory", "thin lines", "thick lines", "individual bee", "mean consumption", "temperature", "panels", "days"],
+        "category": "Consumption & Feeding",
+        "filename": "temperature_faceted_daily_trajectories.png",
+        "description": "Multi-panel daily food consumption trajectories faceted by experimental temperature, with thin lines for individual bees and thick lines for treatment/control averages."
+    },
+    {
         "id": "daily_status_dist",
         "name": "Daily Bee Status Distribution Histogram (Alive vs Dead with Chi² Test)",
         "tab": "Single CSV Analysis",
